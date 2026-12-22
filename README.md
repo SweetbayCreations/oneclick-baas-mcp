@@ -1,0 +1,131 @@
+# @oneclick-baas/mcp-server
+
+Official MCP server for OneClick BaaS, available on
+[npm](https://www.npmjs.com/package/@oneclick-baas/mcp-server). Requires Node.js
+20+ and npm. Although the MCP
+SDK supports Node 18, its current security-patched dependency tree requires
+Node 20.
+
+> **Security / Seguridad:** A project API key grants project-wide access. Keep it
+> in a trusted MCP host, never in source control or an untrusted client. Tool
+> responses can contain project metadata; only use AI providers and clients
+> authorized to receive it. `send_email` and `enqueue_job` perform real writes:
+> require client-side confirmation before calling them.
+>
+> La API key concede acceso a todo el proyecto. Guárdala únicamente en un
+> entorno de confianza. Las respuestas pueden contener metadatos sensibles;
+> `send_email` y `enqueue_job` realizan acciones reales y requieren confirmación.
+
+## Configuration
+
+`ONECLICK_API_KEY` is required when invoking a tool. `ONECLICK_BASE_URL` is
+optional and defaults to `https://oneclick-baas.com`; it must be a public HTTPS
+origin without credentials, path, query or fragment. Localhost, private and
+other non-public addresses are rejected, including DNS answers resolving to
+them. Redirects are not followed. The destination is resolved and pinned per
+request, and errors do not include the API key or remote response body.
+
+Replace `YOUR_PROJECT_API_KEY` locally; do not commit configuration containing keys.
+
+### Claude Desktop
+
+Add to the Claude Desktop configuration under `mcpServers`:
+
+```json
+{
+  "mcpServers": {
+    "oneclick-baas": {
+      "command": "npx",
+      "args": ["-y", "@oneclick-baas/mcp-server@0.1.1"],
+      "env": { "ONECLICK_API_KEY": "YOUR_PROJECT_API_KEY" }
+    }
+  }
+}
+```
+
+### Claude Code
+
+With `ONECLICK_API_KEY` already set in your shell:
+
+```sh
+claude mcp add --transport stdio --scope local --env "ONECLICK_API_KEY=$ONECLICK_API_KEY" oneclick-baas -- npx -y @oneclick-baas/mcp-server@0.1.1
+```
+
+On Windows PowerShell, use `"ONECLICK_API_KEY=$env:ONECLICK_API_KEY"` instead.
+Local MCP configuration and process arguments may contain the key; protect them.
+
+### Cursor
+
+Add to your private Cursor `mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "oneclick-baas": {
+      "command": "npx",
+      "args": ["-y", "@oneclick-baas/mcp-server@0.1.1"],
+      "env": { "ONECLICK_API_KEY": "YOUR_PROJECT_API_KEY" }
+    }
+  }
+}
+```
+
+### VS Code
+
+In `.vscode/mcp.json`, use a password prompt rather than storing the key:
+
+```json
+{
+  "inputs": [
+    { "type": "promptString", "id": "oneclickApiKey", "description": "OneClick project API key", "password": true }
+  ],
+  "servers": {
+    "oneclick-baas": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@oneclick-baas/mcp-server@0.1.1"],
+      "env": { "ONECLICK_API_KEY": "${input:oneclickApiKey}" }
+    }
+  }
+}
+```
+
+On Windows, if your client cannot launch `npx`, use the absolute path to
+`npx.cmd` as the command.
+
+## Tools and limitations
+
+| Tool | Project API | Effect |
+| --- | --- | --- |
+| `get_project_overview` | `GET /v1/project/ping` | Authentication and database connectivity only |
+| `list_tables` | `GET /v1/database/schema` | Public base-table/column metadata, capped at 1,000 entries |
+| `list_storage_files` | `GET /v1/storage/files` | Paginated file metadata |
+| `send_email` | `POST /v1/email/send` | Sends email; optional `idempotencyKey` is sent as an HTTP header |
+| `list_cron_jobs` | `GET /v1/cron` | Lists cron jobs |
+| `list_webhooks` | `GET /v1/webhooks` | Lists webhooks |
+| `list_job_queues` | `GET /v1/jobs/queues` | Lists queues |
+| `enqueue_job` | `POST /v1/jobs/enqueue` | Enqueues a job; optional `idempotency_key` is sent in JSON |
+
+Schema access requires a backend version that provides the new endpoint.
+Metadata may include internal table and column names. A `truncated` response
+means the 1,000-entry cap was reached, potentially within a table.
+
+There is **no arbitrary SQL tool or query endpoint** in this release, even if
+`ONECLICK_MCP_ALLOW_WRITE=true`: database access is limited to fixed read-only
+schema metadata. This avoids treating a PostgreSQL read-only transaction as a
+complete guarantee against SQL function side effects. Quotas, Advisors, recent
+webhook deliveries and exact queue/DLQ counters are not provided because the
+existing project API does not expose them.
+
+No automatic retries are performed. A failed or timed-out email/job request may
+have taken effect; check its status before retrying and use the same
+idempotency key and payload when supported.
+
+## Development
+
+```sh
+npm ci
+npm run build
+npm run typecheck
+npm test
+```

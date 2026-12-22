@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import { createServer as createHTTPServer, request as httpRequest } from "node:http";
+import { once } from "node:events";
+import test from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createAPIRequest } from "../dist/api.js";
+import { createServer } from "../dist/server.js";
+
+async function connect(t, request) {
+  const server = createServer(request);
+  const client = new Client({ name: "test-client", version: "1.0.0" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  t.after(async () => { await client.close(); await server.close(); });
+  return client;
+}
+
+function text(result) {
+  assert.equal(result.content[0].type, "text");
+  return result.content[0].text;
+}
+
+test("missing API key is reported when a tool is invoked", async (t) => {
+  const client = await connect(t, createAPIRequest({}));
+  const response = await client.callTool({ name: "list_tables", arguments: {} });
+  assert.equal(response.isError, true);
+  assert.match(text(response), /ONECLICK_API_KEY/);
+});
+
+test("arbitrary SQL is unavailable, including when write is requested", async (t) => {
+  const client = await connect(t, createAPIRequest({ ONECLICK_MCP_ALLOW_WRITE: "true" }));
+  const tools = await client.listTools();
+  assert.equal(tools.tools.some((tool) => tool.name === "execute_sql"), false);
+  assert.equal(tools.tools.find((tool) => tool.name === "send_email").annotations.readOnlyHint, false);
+  assert.equal(tools.tools.find((tool) => tool.name === "enqueue_job").annotations.destructiveHint, true);
+  const response = await client.callTool({ name: "execute_sql", arguments: { query: "DROP TABLE users" } });
+  assert.equal(response.isError, true);
+});
+
+test("the executable speaks MCP over stdio without a configured key", async (t) => {
+  const client = new Client({ name: "test-client", version: "1.0.0" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ["dist/index.js"],
+    env: { ...process.env, ONECLICK_API_KEY: "" },
+    stderr: "pipe",
+  });
+  await client.connect(transport);
+  t.after(() => client.close());
+  const tools = await client.listTools();
+  assert.ok(tools.tools.some((tool) => tool.name === "list_tables"));
+  const response = await client.callTool({ name: "list_tables", arguments: {} });
+  assert.equal(response.isError, true);
+  assert.match(text(response), /ONECLICK_API_KEY/);
+});
+
+test("blocks unsafe base URLs and private DNS results before sending credentials", async () => {
+  let sends = 0;
+  for (const base of [
+    "http://example.com", "https://localhost", "https://127.0.0.1", "https://[::1]",
+    "https://10.2.3.4", "https://169.254.169.254", "https://[fc00::1]",
+    "https://user:password@example.com", "https://example.com/path", "https://example.com/?token=secret",
+  ]) {
+    const request = createAPIRequest({ ONECLICK_API_KEY: "test-key", ONECLICK_BASE_URL: base }, {
+      send: () => { sends++; throw new Error("unexpected request"); },
+    });
+    await assert.rejects(request("/v1/project/ping"));
+  }
+  const request = createAPIRequest({ ONECLICK_API_KEY: "test-key", ONECLICK_BASE_URL: "https://example.com" }, {
+    resolve: async () => [{ address: "8.8.8.8", family: 4 }, { address: "192.168.1.1", family: 4 }],
+    send: () => { sends++; throw new Error("unexpected request"); },
+  });
+  await assert.rejects(request("/v1/project/ping"), /public IP/);
+  const internalHost = createAPIRequest({
+    ONECLICK_API_KEY: "test-key", ONECLICK_BASE_URL: "https://db.example.com",
+    POSTGRES_HOST: "http://db.example.com:5432",
+  }, { send: () => { sends++; throw new Error("unexpected request"); } });
+  await assert.rejects(internalHost("/v1/project/ping"), /PostgreSQL host/);
+  assert.equal(sends, 0);
+});
+
+test("MCP tools map requests and responses through a local mock API", async (t) => {
+  const calls = [];
+  let fail = false;
+  let redirect = false;
+  const mock = createHTTPServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const data = Buffer.concat(chunks).toString();
+    calls.push({ method: req.method, path: req.url, headers: req.headers, body: data ? JSON.parse(data) : null });
+    if (fail) { res.writeHead(503).end('{"error":"test-key"}'); return; }
+    if (redirect) { res.writeHead(302, { Location: "http://127.0.0.1/redirected" }).end(); return; }
+    const bodies = {
+      "/v1/project/ping": { status: "authenticated", project_id: "project-1" },
+      "/v1/database/schema": { tables: [{ name: "notes", columns: [{ name: "id", data_type: "integer", nullable: false }] }], truncated: false },
+      "/v1/storage/files?limit=2&offset=1": { files: [{ file_id: "file-1" }], next_offset: null },
+      "/v1/cron": { jobs: [{ name: "daily" }] },
+      "/v1/webhooks": { webhooks: [{ name: "events" }] },
+      "/v1/jobs/queues": { queues: [{ name: "work" }] },
+      "/v1/jobs/enqueue": { job: { id: "job-1" }, replayed: false },
+      "/v1/email/send": { status: "sent", quota_remaining: 3 },
+    };
+    if (!(req.url in bodies)) { res.writeHead(404).end(); return; }
+    res.setHeader("Content-Type", "application/json");
+    if (req.url === "/v1/email/send") res.setHeader("Idempotency-Replayed", "true");
+    res.end(JSON.stringify(bodies[req.url]));
+  });
+  mock.listen(0, "127.0.0.1");
+  await once(mock, "listening");
+  t.after(() => new Promise((resolve) => mock.close(resolve)));
+  const port = mock.address().port;
+  const request = createAPIRequest({ ONECLICK_API_KEY: "test-key", ONECLICK_BASE_URL: "https://mock.example" }, {
+    resolve: async () => [{ address: "8.8.8.8", family: 4 }],
+    send: (options, callback) => {
+      options.lookup("mock.example", {}, (error, address) => {
+        assert.ifError(error);
+        assert.equal(address, "8.8.8.8");
+      });
+      return httpRequest({ host: "127.0.0.1", port, path: options.path, method: options.method, headers: options.headers }, callback);
+    },
+  });
+  const client = await connect(t, request);
+  const cases = [
+    ["get_project_overview", {}, { status: "authenticated", project_id: "project-1" }],
+    ["list_tables", {}, { tables: [{ name: "notes", columns: [{ name: "id", data_type: "integer", nullable: false }] }], truncated: false }],
+    ["list_storage_files", { limit: 2, offset: 1 }, { files: [{ file_id: "file-1" }], next_offset: null }],
+    ["list_cron_jobs", {}, { jobs: [{ name: "daily" }] }],
+    ["list_webhooks", {}, { webhooks: [{ name: "events" }] }],
+    ["list_job_queues", {}, { queues: [{ name: "work" }] }],
+    ["enqueue_job", { queue: "work", payload: { id: 2 }, delay_seconds: 60, idempotency_key: "job-1" }, { job: { id: "job-1" }, replayed: false }],
+    ["send_email", { to: "ada@example.com", subject: "Hello", text: "Welcome", idempotencyKey: "email-1" }, { result: { status: "sent", quota_remaining: 3 }, replayed: true }],
+  ];
+  for (const [name, args, expected] of cases) {
+    const response = await client.callTool({ name, arguments: args });
+    assert.notEqual(response.isError, true, text(response));
+    assert.deepEqual(JSON.parse(text(response)), expected);
+  }
+  assert.ok(calls.every((call) => call.headers.authorization === "Bearer test-key"));
+  assert.deepEqual(calls[6].body, { queue: "work", payload: { id: 2 }, delay_seconds: 60, idempotency_key: "job-1" });
+  assert.equal(calls[6].method, "POST");
+  assert.equal(calls[7].headers["idempotency-key"], "email-1");
+  assert.deepEqual(calls[7].body, { to: "ada@example.com", subject: "Hello", text: "Welcome" });
+  redirect = true;
+  const before = calls.length;
+  const redirected = await client.callTool({ name: "list_tables", arguments: {} });
+  assert.equal(redirected.isError, true);
+  assert.match(text(redirected), /HTTP 302/);
+  assert.equal(calls.length, before + 1);
+  redirect = false;
+  fail = true;
+  const failure = await client.callTool({ name: "send_email", arguments: { to: "ada@example.com", subject: "Hello", text: "Welcome" } });
+  assert.equal(failure.isError, true);
+  assert.match(text(failure), /HTTP 503.*may have taken effect/);
+  assert.doesNotMatch(text(failure), /test-key/);
+});
