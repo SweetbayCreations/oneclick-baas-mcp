@@ -5,9 +5,9 @@ Make package changes there first, then copy its tracked package files here,
 including the README, tests and executable permissions.
 
 Keep this repository's `.gitignore`, `glama.json`, `CONTRIBUTING.md` and
-`.github` directory separate. CI compares the remaining files with the
-monorepository on pushes, pull requests and daily; a mismatch fails the
-canonical-source job until the package files are synchronized. It does not
-modify either repository.
+`.github` directory separate. The private monorepository's MCP mirror sync
+workflow compares the remaining files when the canonical package changes and
+daily; a mismatch fails the check until the package files are synchronized.
+The workflow does not modify either repository.
 
 Before submitting changes, run `npm ci`, `npm run typecheck` and `npm test`.
