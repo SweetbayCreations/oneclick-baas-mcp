@@ -1,5 +1,7 @@
 # @oneclick-baas/mcp-server
 
+[![Glama MCP server score](https://glama.ai/mcp/servers/SweetbayCreations/oneclick-baas-mcp/badges/score.svg)](https://glama.ai/mcp/servers/SweetbayCreations/oneclick-baas-mcp)
+
 Official MCP server for OneClick BaaS, available on
 [npm](https://www.npmjs.com/package/@oneclick-baas/mcp-server). Requires Node.js
 20+ and npm. Although the MCP
