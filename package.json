@@ -1,6 +1,6 @@
 {
   "name": "@oneclick-baas/mcp-server",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Official Model Context Protocol (MCP) server for OneClick-BaaS (EU-hosted PostgreSQL 17, Auth, Storage, Email, Cron, Webhooks & Push Queues)",
   "license": "MIT",
   "type": "module",

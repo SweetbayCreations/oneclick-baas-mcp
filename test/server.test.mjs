@@ -30,6 +30,18 @@ test("missing API key is reported when a tool is invoked", async (t) => {
   assert.match(text(response), /ONECLICK_API_KEY/);
 });
 
+test("list_secret_keys returns only key names and descriptions", async (t) => {
+  const calls = [];
+  const client = await connect(t, async (path) => {
+    calls.push(path);
+    return { body: { secrets: [{ key_name: "EXAMPLE", description: "Example", value: "must-not-leak", id: "ignored" }], used: 1, max: 50 }, replayed: false };
+  });
+  const response = await client.callTool({ name: "list_secret_keys", arguments: {} });
+  assert.deepEqual(calls, ["/v1/secrets"]);
+  assert.deepEqual(JSON.parse(text(response)), { secrets: [{ key_name: "EXAMPLE", description: "Example" }] });
+  assert.doesNotMatch(text(response), /must-not-leak/);
+});
+
 test("arbitrary SQL is unavailable, including when write is requested", async (t) => {
   const client = await connect(t, createAPIRequest({ ONECLICK_MCP_ALLOW_WRITE: "true" }));
   const tools = await client.listTools();
@@ -102,6 +114,7 @@ test("MCP tools map requests and responses through a local mock API", async (t) 
       "/v1/jobs/queues": { queues: [{ name: "work" }] },
       "/v1/jobs/enqueue": { job: { id: "job-1" }, replayed: false },
       "/v1/email/send": { status: "sent", quota_remaining: 3 },
+      "/v1/secrets": { secrets: [{ key_name: "EXAMPLE", description: "Example", value: "must-not-leak" }], used: 1, max: 50 },
     };
     if (!(req.url in bodies)) { res.writeHead(404).end(); return; }
     res.setHeader("Content-Type", "application/json");
@@ -132,6 +145,7 @@ test("MCP tools map requests and responses through a local mock API", async (t) 
     ["list_job_queues", {}, { queues: [{ name: "work" }] }],
     ["enqueue_job", { queue: "work", payload: { id: 2 }, delay_seconds: 60, idempotency_key: "job-1" }, { job: { id: "job-1" }, replayed: false }],
     ["send_email", { to: "ada@example.com", subject: "Hello", text: "Welcome", idempotencyKey: "email-1" }, { result: { status: "sent", quota_remaining: 3 }, replayed: true }],
+    ["list_secret_keys", {}, { secrets: [{ key_name: "EXAMPLE", description: "Example" }] }],
   ];
   for (const [name, args, expected] of cases) {
     const response = await client.callTool({ name, arguments: args });

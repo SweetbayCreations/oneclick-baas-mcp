@@ -97,10 +97,15 @@ On Windows, if your client cannot launch `npx`, use the absolute path to
 
 ## Tools and limitations
 
+The source version 0.1.2 adds `list_secret_keys` and requires separate npm
+publication and a backend that supports Env Vault. The installation examples
+above continue to use the published 0.1.1 release until 0.1.2 is published.
+
 | Tool | Project API | Effect |
 | --- | --- | --- |
 | `get_project_overview` | `GET /v1/project/ping` | Authentication and database connectivity only |
 | `list_tables` | `GET /v1/database/schema` | Public base-table/column metadata, capped at 1,000 entries |
+| `list_secret_keys` (0.1.2) | `GET /v1/secrets` | Only key names and descriptions; never secret values |
 | `list_storage_files` | `GET /v1/storage/files` | Paginated file metadata |
 | `send_email` | `POST /v1/email/send` | Sends email; optional `idempotencyKey` is sent as an HTTP header |
 | `list_cron_jobs` | `GET /v1/cron` | Lists cron jobs |

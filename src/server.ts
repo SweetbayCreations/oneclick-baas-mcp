@@ -8,7 +8,7 @@ const write = { readOnlyHint: false, destructiveHint: true, openWorldHint: true 
 const idempotencyKey = z.string().regex(/^[\x21-\x7e]{1,128}$/).optional();
 
 export function createServer(request: APIRequest = createAPIRequest()): McpServer {
-  const server = new McpServer({ name: "oneclick-baas", version: "0.1.1" }, { maxToolInputElements: 10000 });
+  const server = new McpServer({ name: "oneclick-baas", version: "0.1.2" }, { maxToolInputElements: 10000 });
 
   async function result(operation: () => Promise<unknown>) {
     try {
@@ -27,6 +27,16 @@ export function createServer(request: APIRequest = createAPIRequest()): McpServe
     description: "List public PostgreSQL base-table and column metadata, up to 1000 entries. No SQL or row data is exposed.",
     inputSchema: {}, annotations: readOnly,
   }, () => result(async () => (await request("/v1/database/schema")).body));
+
+  server.registerTool("list_secret_keys", {
+    description: "List secret key names and descriptions only. Secret values are never requested or returned.",
+    inputSchema: {}, annotations: readOnly,
+  }, () => result(async () => {
+    const body = z.object({
+      secrets: z.array(z.object({ key_name: z.string(), description: z.string() })),
+    }).parse((await request("/v1/secrets")).body);
+    return { secrets: body.secrets.map(({ key_name, description }) => ({ key_name, description })) };
+  }));
 
   server.registerTool("list_storage_files", {
     description: "List stored files with pagination.",
