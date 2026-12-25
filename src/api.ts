@@ -104,6 +104,14 @@ export function createAPIRequest(
         const status = res.statusCode ?? 0;
         if (status < 200 || status >= 300) {
           res.resume();
+          if (status === 401) {
+            reject(new APIError("OneClick API returned HTTP 401. Check that ONECLICK_API_KEY is the active project API key and the project and subscription are active."));
+            return;
+          }
+          if (status === 403) {
+            reject(new APIError("OneClick API returned HTTP 403. The project API key may not permit this operation."));
+            return;
+          }
           reject(new APIError(`OneClick API returned HTTP ${status}.${options.method === "POST" && status >= 500 ? " The operation may have taken effect." : ""}`));
           return;
         }

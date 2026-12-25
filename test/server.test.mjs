@@ -100,6 +100,37 @@ test("invalid read-only configuration fails closed at startup", () => {
   assert.match(child.stderr, /ONECLICK_MCP_READ_ONLY/);
 });
 
+test("tool allowlist hides and rejects other tools and respects read-only mode", async (t) => {
+  const client = new Client({ name: "test-client", version: "1.0.0" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ["dist/index.js"],
+    env: { ...process.env, ONECLICK_API_KEY: "", ONECLICK_MCP_READ_ONLY: "true",
+      ONECLICK_MCP_ALLOWED_TOOLS: "list_tables, list_secret_keys,send_email" },
+    stderr: "pipe",
+  });
+  await client.connect(transport);
+  t.after(() => client.close());
+  const names = (await client.listTools()).tools.map((tool) => tool.name).sort();
+  assert.deepEqual(names, ["list_secret_keys", "list_tables"]);
+  for (const name of ["send_email", "list_webhooks"]) {
+    const response = await client.callTool({ name, arguments: {} });
+    assert.equal(response.isError, true);
+  }
+});
+
+test("invalid tool allowlists fail closed without echoing configuration", () => {
+  for (const value of ["", "list_tables,", "list_tables,list_tables", "unknown-secret"]) {
+    const child = spawnSync(process.execPath, ["dist/index.js"], {
+      env: { ...process.env, ONECLICK_MCP_READ_ONLY: "false", ONECLICK_MCP_ALLOWED_TOOLS: value },
+      encoding: "utf8", timeout: 5000,
+    });
+    assert.equal(child.status, 1);
+    assert.match(child.stderr, /ONECLICK_MCP_ALLOWED_TOOLS/);
+    assert.doesNotMatch(child.stderr, /unknown-secret/);
+  }
+});
+
 test("blocks unsafe base URLs and private DNS results before sending credentials", async () => {
   let sends = 0;
   for (const base of [
@@ -127,14 +158,14 @@ test("blocks unsafe base URLs and private DNS results before sending credentials
 
 test("MCP tools map requests and responses through a local mock API", async (t) => {
   const calls = [];
-  let fail = false;
+  let fail = 0;
   let redirect = false;
   const mock = createHTTPServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const data = Buffer.concat(chunks).toString();
     calls.push({ method: req.method, path: req.url, headers: req.headers, body: data ? JSON.parse(data) : null });
-    if (fail) { res.writeHead(503).end('{"error":"test-key"}'); return; }
+    if (fail) { res.writeHead(fail).end('{"error":"test-key"}'); return; }
     if (redirect) { res.writeHead(302, { Location: "http://127.0.0.1/redirected" }).end(); return; }
     const bodies = {
       "/v1/project/ping": { status: "authenticated", project_id: "project-1" },
@@ -195,7 +226,15 @@ test("MCP tools map requests and responses through a local mock API", async (t) 
   assert.match(text(redirected), /HTTP 302/);
   assert.equal(calls.length, before + 1);
   redirect = false;
-  fail = true;
+  for (const code of [401, 403]) {
+    fail = code;
+    const response = await client.callTool({ name: "list_tables", arguments: {} });
+    assert.equal(response.isError, true);
+    assert.match(text(response), new RegExp(`HTTP ${code}`));
+    assert.match(text(response), code === 401 ? /ONECLICK_API_KEY/ : /may not permit/);
+    assert.doesNotMatch(text(response), /test-key/);
+  }
+  fail = 503;
   const failure = await client.callTool({ name: "send_email", arguments: { to: "ada@example.com", subject: "Hello", text: "Welcome" } });
   assert.equal(failure.isError, true);
   assert.match(text(failure), /HTTP 503.*may have taken effect/);

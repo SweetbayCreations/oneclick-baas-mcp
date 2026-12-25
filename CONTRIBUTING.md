@@ -2,7 +2,8 @@
 
 The canonical source is [`packages/mcp-server` in the OneClick BaaS monorepository](https://github.com/SweetbayCreations/oneclick-baas/tree/main/packages/mcp-server).
 Make package changes there first, then copy its tracked package files here,
-including the README, tests and executable permissions.
+including the README, changelog, tests and executable permissions. Add release
+notes to the canonical changelog when preparing a package release.
 
 Keep this repository's `.gitignore`, `glama.json`, `CONTRIBUTING.md` and
 `.github` directory separate. The private monorepository's MCP mirror sync

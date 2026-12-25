@@ -7,8 +7,14 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: tr
 const write = { readOnlyHint: false, destructiveHint: true, openWorldHint: true };
 const idempotencyKey = z.string().regex(/^[\x21-\x7e]{1,128}$/).optional();
 
-export function createServer(request: APIRequest = createAPIRequest(), options: { readOnly?: boolean } = {}): McpServer {
-  const server = new McpServer({ name: "oneclick-baas", version: "0.2.0" }, { maxToolInputElements: 10000 });
+export const toolNames = [
+  "get_project_overview", "list_tables", "list_secret_keys", "list_storage_files",
+  "send_email", "list_cron_jobs", "list_webhooks", "list_job_queues", "enqueue_job",
+] as const;
+
+export function createServer(request: APIRequest = createAPIRequest(), options: { readOnly?: boolean; allowedTools?: ReadonlySet<string> } = {}): McpServer {
+  const server = new McpServer({ name: "oneclick-baas", version: "0.3.0" }, { maxToolInputElements: 10000 });
+  const enabled = (name: string) => options.allowedTools === undefined || options.allowedTools.has(name);
 
   async function result(operation: () => Promise<unknown>) {
     try {
@@ -18,17 +24,17 @@ export function createServer(request: APIRequest = createAPIRequest(), options: 
     }
   }
 
-  server.registerTool("get_project_overview", {
+  if (enabled("get_project_overview")) server.registerTool("get_project_overview", {
     description: "Check project authentication and database connectivity. Quotas and advisors are not available through the project API.",
     inputSchema: {}, annotations: readOnly,
   }, () => result(async () => (await request("/v1/project/ping")).body));
 
-  server.registerTool("list_tables", {
+  if (enabled("list_tables")) server.registerTool("list_tables", {
     description: "List public PostgreSQL base-table and column metadata, up to 1000 entries. No SQL or row data is exposed.",
     inputSchema: {}, annotations: readOnly,
   }, () => result(async () => (await request("/v1/database/schema")).body));
 
-  server.registerTool("list_secret_keys", {
+  if (enabled("list_secret_keys")) server.registerTool("list_secret_keys", {
     description: "List secret key names and descriptions only. Secret values are never requested or returned.",
     inputSchema: {}, annotations: readOnly,
   }, () => result(async () => {
@@ -38,7 +44,7 @@ export function createServer(request: APIRequest = createAPIRequest(), options: 
     return { secrets: body.secrets.map(({ key_name, description }) => ({ key_name, description })) };
   }));
 
-  server.registerTool("list_storage_files", {
+  if (enabled("list_storage_files")) server.registerTool("list_storage_files", {
     description: "List stored files with pagination.",
     inputSchema: { limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).optional() },
     annotations: readOnly,
@@ -50,7 +56,7 @@ export function createServer(request: APIRequest = createAPIRequest(), options: 
     return (await request(`/v1/storage/files${encoded ? `?${encoded}` : ""}`)).body;
   }));
 
-  if (!options.readOnly) server.registerTool("send_email", {
+  if (!options.readOnly && enabled("send_email")) server.registerTool("send_email", {
     description: "Send a transactional email. This changes external state; supply an idempotency key to safely identify retries.",
     inputSchema: {
       to: z.string().email(), subject: z.string().min(1), text: z.string().optional(), html: z.string().optional(),
@@ -62,22 +68,22 @@ export function createServer(request: APIRequest = createAPIRequest(), options: 
     return { result: response.body, replayed: response.replayed };
   }));
 
-  server.registerTool("list_cron_jobs", {
+  if (enabled("list_cron_jobs")) server.registerTool("list_cron_jobs", {
     description: "List configured HTTP cron jobs and their state.",
     inputSchema: {}, annotations: readOnly,
   }, () => result(async () => (await request("/v1/cron")).body));
 
-  server.registerTool("list_webhooks", {
+  if (enabled("list_webhooks")) server.registerTool("list_webhooks", {
     description: "List configured webhooks and their state. Recent deliveries are not available through the project API.",
     inputSchema: {}, annotations: readOnly,
   }, () => result(async () => (await request("/v1/webhooks")).body));
 
-  server.registerTool("list_job_queues", {
+  if (enabled("list_job_queues")) server.registerTool("list_job_queues", {
     description: "List configured push queues. Exact pending and DLQ counters are not available through the project API.",
     inputSchema: {}, annotations: readOnly,
   }, () => result(async () => (await request("/v1/jobs/queues")).body));
 
-  if (!options.readOnly) server.registerTool("enqueue_job", {
+  if (!options.readOnly && enabled("enqueue_job")) server.registerTool("enqueue_job", {
     description: "Enqueue a push job. This changes project state; supply an idempotency key to safely identify retries.",
     inputSchema: {
       queue: z.string().regex(/^[a-z0-9][a-z0-9_-]{1,62}$/),
