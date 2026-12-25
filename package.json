@@ -1,14 +1,20 @@
 {
   "name": "@oneclick-baas/mcp-server",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Official Model Context Protocol (MCP) server for OneClick-BaaS (EU-hosted PostgreSQL 17, Auth, Storage, Email, Cron, Webhooks & Push Queues)",
   "license": "MIT",
   "type": "module",
   "bin": {
     "oneclick-baas-mcp": "./dist/index.js"
   },
-  "files": ["dist", "README.md", "LICENSE"],
-  "engines": { "node": ">=20" },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json && node -e \"require('node:fs').chmodSync('dist/index.js', 0o755)\"",
     "test": "npm run build && node --test test/*.test.mjs",
@@ -30,6 +36,10 @@
     "directory": "packages/mcp-server"
   },
   "homepage": "https://oneclick-baas.com/docs",
-  "bugs": { "url": "https://github.com/SweetbayCreations/oneclick-baas/issues" },
-  "publishConfig": { "access": "public" }
+  "bugs": {
+    "url": "https://github.com/SweetbayCreations/oneclick-baas/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }

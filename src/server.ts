@@ -7,8 +7,8 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: tr
 const write = { readOnlyHint: false, destructiveHint: true, openWorldHint: true };
 const idempotencyKey = z.string().regex(/^[\x21-\x7e]{1,128}$/).optional();
 
-export function createServer(request: APIRequest = createAPIRequest()): McpServer {
-  const server = new McpServer({ name: "oneclick-baas", version: "0.1.2" }, { maxToolInputElements: 10000 });
+export function createServer(request: APIRequest = createAPIRequest(), options: { readOnly?: boolean } = {}): McpServer {
+  const server = new McpServer({ name: "oneclick-baas", version: "0.2.0" }, { maxToolInputElements: 10000 });
 
   async function result(operation: () => Promise<unknown>) {
     try {
@@ -50,7 +50,7 @@ export function createServer(request: APIRequest = createAPIRequest()): McpServe
     return (await request(`/v1/storage/files${encoded ? `?${encoded}` : ""}`)).body;
   }));
 
-  server.registerTool("send_email", {
+  if (!options.readOnly) server.registerTool("send_email", {
     description: "Send a transactional email. This changes external state; supply an idempotency key to safely identify retries.",
     inputSchema: {
       to: z.string().email(), subject: z.string().min(1), text: z.string().optional(), html: z.string().optional(),
@@ -77,7 +77,7 @@ export function createServer(request: APIRequest = createAPIRequest()): McpServe
     inputSchema: {}, annotations: readOnly,
   }, () => result(async () => (await request("/v1/jobs/queues")).body));
 
-  server.registerTool("enqueue_job", {
+  if (!options.readOnly) server.registerTool("enqueue_job", {
     description: "Enqueue a push job. This changes project state; supply an idempotency key to safely identify retries.",
     inputSchema: {
       queue: z.string().regex(/^[a-z0-9][a-z0-9_-]{1,62}$/),

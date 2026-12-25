@@ -8,15 +8,11 @@ Official MCP server for OneClick BaaS, available on
 SDK supports Node 18, its current security-patched dependency tree requires
 Node 20.
 
-> **Security / Seguridad:** A project API key grants project-wide access. Keep it
+> **Security:** A project API key grants project-wide access. Keep it
 > in a trusted MCP host, never in source control or an untrusted client. Tool
 > responses can contain project metadata; only use AI providers and clients
 > authorized to receive it. `send_email` and `enqueue_job` perform real writes:
 > require client-side confirmation before calling them.
->
-> La API key concede acceso a todo el proyecto. Guárdala únicamente en un
-> entorno de confianza. Las respuestas pueden contener metadatos sensibles;
-> `send_email` y `enqueue_job` realizan acciones reales y requieren confirmación.
 
 ## Configuration
 
@@ -27,7 +23,14 @@ other non-public addresses are rejected, including DNS answers resolving to
 them. Redirects are not followed. The destination is resolved and pinned per
 request, and errors do not include the API key or remote response body.
 
+Set `ONECLICK_MCP_READ_ONLY=true` to disable and hide `send_email` and
+`enqueue_job` (MCP server 0.2.0 or later). It defaults to `false` for backwards
+compatibility; the only accepted values are `true` and `false`. This limits
+MCP tools, not the project API key's permissions: the key still grants full
+project access and must remain in a trusted environment.
+
 Replace `YOUR_PROJECT_API_KEY` locally; do not commit configuration containing keys.
+The examples use the latest npm release; pin an exact version for production.
 
 ### Claude Desktop
 
@@ -38,7 +41,7 @@ Add to the Claude Desktop configuration under `mcpServers`:
   "mcpServers": {
     "oneclick-baas": {
       "command": "npx",
-      "args": ["-y", "@oneclick-baas/mcp-server@0.1.1"],
+      "args": ["-y", "@oneclick-baas/mcp-server@latest"],
       "env": { "ONECLICK_API_KEY": "YOUR_PROJECT_API_KEY" }
     }
   }
@@ -50,7 +53,7 @@ Add to the Claude Desktop configuration under `mcpServers`:
 With `ONECLICK_API_KEY` already set in your shell:
 
 ```sh
-claude mcp add --transport stdio --scope local --env "ONECLICK_API_KEY=$ONECLICK_API_KEY" oneclick-baas -- npx -y @oneclick-baas/mcp-server@0.1.1
+claude mcp add --transport stdio --scope local --env "ONECLICK_API_KEY=$ONECLICK_API_KEY" oneclick-baas -- npx -y @oneclick-baas/mcp-server@latest
 ```
 
 On Windows PowerShell, use `"ONECLICK_API_KEY=$env:ONECLICK_API_KEY"` instead.
@@ -65,7 +68,7 @@ Add to your private Cursor `mcp.json`:
   "mcpServers": {
     "oneclick-baas": {
       "command": "npx",
-      "args": ["-y", "@oneclick-baas/mcp-server@0.1.1"],
+      "args": ["-y", "@oneclick-baas/mcp-server@latest"],
       "env": { "ONECLICK_API_KEY": "YOUR_PROJECT_API_KEY" }
     }
   }
@@ -85,7 +88,7 @@ In `.vscode/mcp.json`, use a password prompt rather than storing the key:
     "oneclick-baas": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "@oneclick-baas/mcp-server@0.1.1"],
+      "args": ["-y", "@oneclick-baas/mcp-server@latest"],
       "env": { "ONECLICK_API_KEY": "${input:oneclickApiKey}" }
     }
   }
@@ -97,9 +100,8 @@ On Windows, if your client cannot launch `npx`, use the absolute path to
 
 ## Tools and limitations
 
-The source version 0.1.2 adds `list_secret_keys` and requires separate npm
-publication and a backend that supports Env Vault. The installation examples
-above continue to use the published 0.1.1 release until 0.1.2 is published.
+`list_secret_keys` requires MCP server 0.1.2 or later and a backend that
+supports Env Vault.
 
 | Tool | Project API | Effect |
 | --- | --- | --- |

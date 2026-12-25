@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer as createHTTPServer, request as httpRequest } from "node:http";
 import { once } from "node:events";
+import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -57,7 +58,7 @@ test("the executable speaks MCP over stdio without a configured key", async (t) 
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: ["dist/index.js"],
-    env: { ...process.env, ONECLICK_API_KEY: "" },
+    env: { ...process.env, ONECLICK_API_KEY: "", ONECLICK_MCP_READ_ONLY: "false" },
     stderr: "pipe",
   });
   await client.connect(transport);
@@ -67,6 +68,36 @@ test("the executable speaks MCP over stdio without a configured key", async (t) 
   const response = await client.callTool({ name: "list_tables", arguments: {} });
   assert.equal(response.isError, true);
   assert.match(text(response), /ONECLICK_API_KEY/);
+});
+
+test("read-only executable hides and rejects write tools", async (t) => {
+  const client = new Client({ name: "test-client", version: "1.0.0" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ["dist/index.js"],
+    env: { ...process.env, ONECLICK_API_KEY: "", ONECLICK_MCP_READ_ONLY: "true" },
+    stderr: "pipe",
+  });
+  await client.connect(transport);
+  t.after(() => client.close());
+  const names = (await client.listTools()).tools.map((tool) => tool.name);
+  assert.ok(names.includes("list_secret_keys"));
+  assert.ok(names.includes("list_tables"));
+  for (const name of ["send_email", "enqueue_job"]) {
+    assert.equal(names.includes(name), false);
+    const response = await client.callTool({ name, arguments: {} });
+    assert.equal(response.isError, true);
+  }
+});
+
+test("invalid read-only configuration fails closed at startup", () => {
+  const child = spawnSync(process.execPath, ["dist/index.js"], {
+    env: { ...process.env, ONECLICK_MCP_READ_ONLY: "tru" },
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  assert.equal(child.status, 1);
+  assert.match(child.stderr, /ONECLICK_MCP_READ_ONLY/);
 });
 
 test("blocks unsafe base URLs and private DNS results before sending credentials", async () => {
