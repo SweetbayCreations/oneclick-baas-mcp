@@ -1,5 +1,6 @@
 # @oneclick-baas/mcp-server
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/sweetbaycreations-oneclick-baas-mcp-jyc47s?v=990a4cba44cbd14ed085f784ff74c804)](https://m8ven.ai/mcp/sweetbaycreations/oneclick-baas-mcp-jyc47s?s=readme)
 [![Glama MCP server score](https://glama.ai/mcp/servers/SweetbayCreations/oneclick-baas-mcp/badges/score.svg)](https://glama.ai/mcp/servers/SweetbayCreations/oneclick-baas-mcp)
 
 Official MCP server for OneClick BaaS, available on
