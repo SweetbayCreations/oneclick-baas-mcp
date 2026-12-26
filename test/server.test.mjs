@@ -53,6 +53,22 @@ test("arbitrary SQL is unavailable, including when write is requested", async (t
   assert.equal(response.isError, true);
 });
 
+test("all tools advertise explicit hints matching their behavior", async (t) => {
+  const client = await connect(t, createAPIRequest({}));
+  const tools = (await client.listTools()).tools;
+  assert.ok(tools.some((tool) => tool.name === "send_email"));
+  assert.ok(tools.some((tool) => tool.name === "enqueue_job"));
+  for (const tool of tools) {
+    const writes = tool.name === "send_email" || tool.name === "enqueue_job";
+    assert.deepEqual(tool.annotations, {
+      readOnlyHint: !writes,
+      destructiveHint: writes,
+      idempotentHint: !writes,
+      openWorldHint: true,
+    }, tool.name);
+  }
+});
+
 test("the executable speaks MCP over stdio without a configured key", async (t) => {
   const client = new Client({ name: "test-client", version: "1.0.0" });
   const transport = new StdioClientTransport({

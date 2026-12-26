@@ -3,8 +3,8 @@ import { z } from "zod";
 import { APIError, createAPIRequest } from "./api.js";
 import type { APIRequest } from "./api.js";
 
-const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: true };
-const write = { readOnlyHint: false, destructiveHint: true, openWorldHint: true };
+const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
+const write = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 const idempotencyKey = z.string().regex(/^[\x21-\x7e]{1,128}$/).optional();
 
 export const toolNames = [
@@ -13,7 +13,7 @@ export const toolNames = [
 ] as const;
 
 export function createServer(request: APIRequest = createAPIRequest(), options: { readOnly?: boolean; allowedTools?: ReadonlySet<string> } = {}): McpServer {
-  const server = new McpServer({ name: "oneclick-baas", version: "0.3.0" }, { maxToolInputElements: 10000 });
+  const server = new McpServer({ name: "oneclick-baas", version: "0.3.1" }, { maxToolInputElements: 10000 });
   const enabled = (name: string) => options.allowedTools === undefined || options.allowedTools.has(name);
 
   async function result(operation: () => Promise<unknown>) {

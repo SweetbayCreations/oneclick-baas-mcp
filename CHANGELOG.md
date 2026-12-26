@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 - 2026-12-26
+
+- Added explicit idempotency hints to all MCP tools.
+
 ## 0.3.0 - 2026-12-25
 
 - Added the optional `ONECLICK_MCP_ALLOWED_TOOLS` allowlist. Unknown, empty or
