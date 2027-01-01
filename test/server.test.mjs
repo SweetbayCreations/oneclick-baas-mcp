@@ -175,12 +175,14 @@ test("blocks unsafe base URLs and private DNS results before sending credentials
 test("MCP tools map requests and responses through a local mock API", async (t) => {
   const calls = [];
   let fail = 0;
+  let retryHeader;
   let redirect = false;
   const mock = createHTTPServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const data = Buffer.concat(chunks).toString();
     calls.push({ method: req.method, path: req.url, headers: req.headers, body: data ? JSON.parse(data) : null });
+    if (retryHeader !== undefined) res.setHeader("Retry-After", retryHeader);
     if (fail) { res.writeHead(fail).end('{"error":"test-key"}'); return; }
     if (redirect) { res.writeHead(302, { Location: "http://127.0.0.1/redirected" }).end(); return; }
     const bodies = {
@@ -250,9 +252,29 @@ test("MCP tools map requests and responses through a local mock API", async (t) 
     assert.match(text(response), code === 401 ? /ONECLICK_API_KEY/ : /may not permit/);
     assert.doesNotMatch(text(response), /test-key/);
   }
+  for (const [status, header, delay] of [
+    [429, "60", 60], [503, "Thu, 01 Jan 1970 00:00:00 GMT", 0],
+    [503, "test-key", undefined], [429, "-1", undefined],
+    [503, "99999999999999999999", undefined], [429, undefined, undefined],
+  ]) {
+    fail = status;
+    retryHeader = header;
+    const before = calls.length;
+    const result = await client.callTool({ name: "list_tables", arguments: {} });
+    assert.equal(result.isError, true);
+    assert.equal(calls.length, before + 1);
+    assert.match(text(result), new RegExp(`HTTP ${status}`));
+    assert.doesNotMatch(text(result), /test-key/);
+    if (delay === undefined) assert.doesNotMatch(text(result), /Retry-After/);
+    else assert.ok(text(result).includes(`Retry-After: ${delay} seconds`));
+  }
+  const beforeWrite = calls.length;
+  retryHeader = "5";
   fail = 503;
   const failure = await client.callTool({ name: "send_email", arguments: { to: "ada@example.com", subject: "Hello", text: "Welcome" } });
   assert.equal(failure.isError, true);
+  assert.equal(calls.length, beforeWrite + 1);
+  assert.match(text(failure), /Retry-After: 5 seconds/);
   assert.match(text(failure), /HTTP 503.*may have taken effect/);
   assert.doesNotMatch(text(failure), /test-key/);
 });

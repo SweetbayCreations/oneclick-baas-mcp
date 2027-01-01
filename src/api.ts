@@ -9,6 +9,21 @@ const timeoutMs = 20_000;
 
 export class APIError extends Error {}
 
+function retryAdvice(value: string | undefined): string {
+  const raw = value?.trim() ?? "";
+  let seconds: number | undefined;
+  if (/^\d+$/.test(raw)) seconds = Number(raw);
+  else if (/^[A-Z][a-z]{2}, /.test(raw)) {
+    const date = Date.parse(raw);
+    if (Number.isFinite(date) && new Date(date).toUTCString() === raw) {
+      seconds = Math.max(0, Math.ceil((date - Date.now()) / 1000));
+    }
+  }
+  return seconds !== undefined && Number.isSafeInteger(seconds)
+    ? ` Retry-After: ${seconds} seconds.`
+    : "";
+}
+
 export interface RequestOptions {
   method?: "GET" | "POST";
   body?: unknown;
@@ -104,6 +119,15 @@ export function createAPIRequest(
         const status = res.statusCode ?? 0;
         if (status < 200 || status >= 300) {
           res.resume();
+          if (status === 429 || status === 503) {
+            const reason = status === 429 ? "Request limit reached. Check the project quota." : "Service unavailable.";
+            const advice = retryAdvice(res.headers["retry-after"]);
+            const caution = options.method === "POST"
+              ? " The operation may have taken effect. Verify its outcome before resubmitting."
+              : " Avoid immediate retries.";
+            reject(new APIError(`OneClick API returned HTTP ${status}. ${reason}${advice}${caution}`));
+            return;
+          }
           if (status === 401) {
             reject(new APIError("OneClick API returned HTTP 401. Check that ONECLICK_API_KEY is the active project API key and the project and subscription are active."));
             return;

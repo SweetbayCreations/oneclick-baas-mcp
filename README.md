@@ -167,6 +167,18 @@ check whether the key permits the requested operation. Do not paste keys into
 logs, issues or AI conversations, and do not rotate a key just to diagnose an
 error without understanding the impact on existing clients.
 
+## Handling temporary failures (0.3.2+)
+
+HTTP 429 can indicate a rate or quota limit. Check the project quota before
+trying again. HTTP 503 indicates unavailable service. When the API supplies
+a valid Retry-After delay or GMT date, the tool error reports seconds to wait.
+For example, after a failed list_tables call with `Retry-After: 5 seconds`,
+wait at least five seconds before requesting metadata again.
+
+The server sends each tool request once. If send_email or enqueue_job fails,
+verify the outcome before resubmitting. A delay is not proof of failed delivery.
+Never include project keys or raw response bodies in prompts.
+
 ## Development
 
 ```sh

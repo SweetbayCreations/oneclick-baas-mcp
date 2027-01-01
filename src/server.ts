@@ -13,7 +13,7 @@ export const toolNames = [
 ] as const;
 
 export function createServer(request: APIRequest = createAPIRequest(), options: { readOnly?: boolean; allowedTools?: ReadonlySet<string> } = {}): McpServer {
-  const server = new McpServer({ name: "oneclick-baas", version: "0.3.1" }, { maxToolInputElements: 10000 });
+  const server = new McpServer({ name: "oneclick-baas", version: "0.3.2" }, { maxToolInputElements: 10000 });
   const enabled = (name: string) => options.allowedTools === undefined || options.allowedTools.has(name);
 
   async function result(operation: () => Promise<unknown>) {
