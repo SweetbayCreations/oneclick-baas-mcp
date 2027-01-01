@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- Report HTTP 429 and 503 with validated Retry-After delays in seconds.
+- Preserve single-attempt writes and warn about potentially completed operations.
+
 ## 0.3.1 - 2026-12-26
 
 - Added explicit idempotency hints to all MCP tools.
